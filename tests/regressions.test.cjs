@@ -23,12 +23,64 @@ function harness(stored = {}, rpc = async () => ({ data: null, error: null }), l
     localStorage:{ getItem:k=>storage.get(k) ?? null, setItem:(k,v)=>storage.set(k,v), removeItem:k=>storage.delete(k) },
     alert(){}, confirm:()=>true, crypto:require('node:crypto').webcrypto });
   vm.runInContext(app, ctx);
+  const recalculate = vm.runInContext('recalc', ctx);
   vm.runInContext('renderSettings=()=>{}; renderTally=()=>{}; recalc=()=>{}; toast=()=>{}; showRoomBadge=()=>{}; hideLobby=()=>{};', ctx);
-  return { ctx, el, storage, client, run:s=>vm.runInContext(s,ctx) };
+  return { ctx, el, storage, client, recalculate, run:s=>vm.runInContext(s,ctx) };
 }
 const menu = (extra={}) => ({wasabillMenu:1,type:'full',name:'Test',standard:[{id:'red',price:12}],seasonal:[],...extra});
 const snapshot = { bill:{id:'bill-a', room_code:'room-a'}, diners:[{id:'diner-a',name:'A'}], menu_items:[], events:[] };
 function defer() { let resolve; const promise = new Promise(r=>resolve=r); return {promise,resolve}; }
+
+test('dish summary combines all diners and includes custom dishes in menu order', () => {
+  const h=harness();
+  h.run(`currentLang='en'; settings.seasonal=[{id:'seas_uni',name:'Uni special',price:12,seasonal:true}];
+    tally.people=[{name:'A',counts:{red:3,silver:2,seas_uni:1}},{name:'B',counts:{red:5,silver:3,seas_uni:1,gold:0,removed:99}}]`);
+  const rows=JSON.parse(h.run('JSON.stringify(getDishCountSummary())'));
+  assert.deepEqual(rows,[{id:'red',name:'Red Plate',count:8},{id:'silver',name:'Silver Plate',count:5},{id:'seas_uni',name:'Uni special',count:2}]);
+  h.run('isOnline=true');
+  assert.equal(h.run('getDishCountSummary().reduce((sum,d)=>sum+d.count,0)'),h.run('computeBillBreakdown().grandPlates'));
+});
+
+test('dish summary keeps same-name custom items separate and escapes markup', () => {
+  const h=harness();
+  h.run(`settings.seasonal=[{id:'seas_a',name:'<img src=x onerror=alert(1)>',price:1,seasonal:true},
+    {id:'seas_b',name:'<img src=x onerror=alert(1)>',price:2,seasonal:true}];
+    tally.people=[{counts:{seas_a:2,seas_b:3}}]; renderDishSummary()`);
+  assert.equal(h.run('getDishCountSummary().length'),2);
+  assert.ok(h.el('dishSummaryList').innerHTML.includes('&lt;img'));
+  assert.ok(!h.el('dishSummaryList').innerHTML.includes('<img'));
+});
+
+test('dish summary handles empty bills and localizes standard dish labels', () => {
+  const h=harness(); h.run("currentLang='en'; renderDishSummary()");
+  assert.equal(h.el('dishSummaryList').innerHTML,'');
+  assert.equal(h.el('dishSummaryEmpty').hidden,false);
+  assert.equal(h.el('dishSummaryEmpty').textContent,'No dishes added yet.');
+  h.run("currentLang='zh'; tally.people=[{counts:{red:1}}]; renderDishSummary()");
+  assert.equal(h.el('dishSummaryEmpty').hidden,true);
+  assert.ok(h.el('dishSummaryList').innerHTML.includes('紅碟'));
+  assert.equal(h.el('dishSummaryCloseBtn').textContent,'關閉');
+});
+
+test('opening the summary refreshes counts and does not open the dialog twice', () => {
+  const h=harness(); let opens=0;
+  const dialog=h.el('dishSummaryDialog');
+  dialog.showModal=()=>{dialog.open=true;opens++;};
+  h.run('openDishSummary()');
+  h.run("tally.people=[{counts:{red:8}}]; openDishSummary()");
+  assert.equal(opens,1);
+  assert.ok(h.el('dishSummaryList').innerHTML.includes('<strong>8</strong>'));
+});
+
+test('bill recalculation updates an open summary after remote or local count changes', () => {
+  const h=harness(); h.run('renderStickyNav=()=>{}');
+  h.el('dishSummaryDialog').open=true;
+  h.run("tally.people=[{counts:{red:8}}]"); h.recalculate();
+  assert.ok(h.el('dishSummaryList').innerHTML.includes('<strong>8</strong>'));
+  h.run('tally.people[0].counts={}'); h.recalculate();
+  assert.equal(h.el('dishSummaryList').innerHTML,'');
+  assert.equal(h.el('dishSummaryEmpty').hidden,false);
+});
 
 test('entire inline application script parses, including event wiring', () => {
   for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
