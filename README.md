@@ -57,7 +57,7 @@ for covered cases, open risks, and a manual test checklist.
 Serve the repository with a local static HTTP server for browser testing; use
 localhost or HTTPS for service-worker/clipboard support. GitHub Pages serves
 `master` from the repository root. Bump `CACHE` in `sw.js` when changing shipped
-client assets; the current version is `sushi-split-v21`.
+client assets; the current version is `sushi-split-v22`.
 
 ## Backend and privacy
 

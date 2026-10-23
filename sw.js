@@ -1,4 +1,4 @@
-const CACHE = 'sushi-split-v21';
+const CACHE = 'sushi-split-v22';
 const ASSETS = [
   './index.html',
   './manifest.json',

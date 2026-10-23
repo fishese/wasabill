@@ -1,4 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <!-- A broad, rounded fillet with soft ends draped over the rice. -->
+    <path id="salmon-neta" d="M150 273 C154 257 180 247 209 244 C251 236 301 246 337 260 C357 268 366 279 363 291 C361 303 348 309 335 305 C293 294 243 295 203 303 C183 308 161 304 152 294 C147 288 147 279 150 273 Z"/>
+    <clipPath id="salmon-clip"><use href="#salmon-neta"/></clipPath>
+  </defs>
   <!-- Full-bleed background — fills the maskable safe zone on all OSes -->
   <rect width="512" height="512" fill="#D84A46"/>
 
@@ -19,10 +24,13 @@
   <!-- Rice pad -->
   <ellipse cx="256" cy="296" rx="98" ry="39" fill="#FFF8F0"/>
 
-  <!-- Salmon nigiri topping -->
-  <path d="M172 288 q42 -80 168 0 q-42 24 -168 0z" fill="#f28060"/>
-  <!-- Salmon highlight streak -->
-  <path d="M202 254 q56 -48 124 -8" stroke="#ffffff" stroke-width="12" stroke-linecap="round" fill="none" opacity="0.32"/>
-  <!-- Salmon shadow line -->
-  <path d="M175 286 q80 -14 162 0" stroke="#c05838" stroke-width="5" fill="none" opacity="0.38"/>
+  <!-- Salmon rests across the rice; all texture is contained in the fillet. -->
+  <use href="#salmon-neta" fill="#F28663"/>
+  <g clip-path="url(#salmon-clip)">
+    <!-- Shaded front edge gives the slice thickness and contact with the rice. -->
+    <path d="M141 283 C159 300 183 301 204 296 C247 287 292 287 336 299 C351 303 365 294 373 285 L373 318 L141 318 Z" fill="#DA674B"/>
+    <!-- Curved ivory fat lines follow the salmon's surface. -->
+    <path d="M172 241 C168 262 186 284 208 304 M214 235 C207 257 226 280 252 299 M256 236 C250 257 270 279 295 300 M297 243 C293 263 313 284 338 305 M337 255 C335 273 347 287 364 296" stroke="#FFE3C6" stroke-width="7" stroke-linecap="round" fill="none" opacity="0.85"/>
+    <path d="M159 266 C199 242 263 243 317 260" stroke="#FFBA94" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.65"/>
+  </g>
 </svg>
