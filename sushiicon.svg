@@ -1,7 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <!-- A broad, rounded fillet with soft ends draped over the rice. -->
-    <path id="salmon-neta" d="M150 273 C154 257 180 247 209 244 C251 236 301 246 337 260 C357 268 366 279 363 291 C361 303 348 309 335 305 C293 294 243 295 203 303 C183 308 161 304 152 294 C147 288 147 279 150 273 Z"/>
+    <!-- A plump, domed fillet with rounded ends resting over the rice. -->
+    <path id="salmon-neta" d="M148 271 C151 244 180 221 215 216 C256 207 303 220 337 245 C358 260 368 280 362 295 C359 309 346 315 331 308 C289 297 243 299 202 308 C181 314 161 308 152 296 C147 289 145 279 148 271 Z"/>
+    <radialGradient id="salmon-volume" cx="38%" cy="20%" r="85%">
+      <stop offset="0" stop-color="#FFAD83"/>
+      <stop offset="0.55" stop-color="#F58B64"/>
+      <stop offset="1" stop-color="#DE6648"/>
+    </radialGradient>
     <clipPath id="salmon-clip"><use href="#salmon-neta"/></clipPath>
   </defs>
   <!-- Full-bleed background — fills the maskable safe zone on all OSes -->
@@ -25,12 +30,12 @@
   <ellipse cx="256" cy="296" rx="98" ry="39" fill="#FFF8F0"/>
 
   <!-- Salmon rests across the rice; all texture is contained in the fillet. -->
-  <use href="#salmon-neta" fill="#F28663"/>
+  <use href="#salmon-neta" fill="url(#salmon-volume)"/>
   <g clip-path="url(#salmon-clip)">
     <!-- Shaded front edge gives the slice thickness and contact with the rice. -->
-    <path d="M141 283 C159 300 183 301 204 296 C247 287 292 287 336 299 C351 303 365 294 373 285 L373 318 L141 318 Z" fill="#DA674B"/>
+    <path d="M141 281 C158 300 180 306 204 299 C248 287 290 291 333 303 C350 312 365 298 373 283 L373 324 L141 324 Z" fill="#CF5E43" opacity="0.75"/>
     <!-- Curved ivory fat lines follow the salmon's surface. -->
-    <path d="M172 241 C168 262 186 284 208 304 M214 235 C207 257 226 280 252 299 M256 236 C250 257 270 279 295 300 M297 243 C293 263 313 284 338 305 M337 255 C335 273 347 287 364 296" stroke="#FFE3C6" stroke-width="7" stroke-linecap="round" fill="none" opacity="0.85"/>
-    <path d="M159 266 C199 242 263 243 317 260" stroke="#FFBA94" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.65"/>
+    <path d="M172 225 C166 250 182 284 207 307 M210 210 C200 239 219 278 249 303 M252 211 C240 242 263 279 292 305 M294 218 C283 246 305 281 333 311 M332 236 C323 257 338 285 362 299" stroke="#FFE3C6" stroke-width="8" stroke-linecap="round" fill="none" opacity="0.85"/>
+    <path d="M171 247 C204 216 261 219 298 240" stroke="#FFC49E" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.7"/>
   </g>
 </svg>
