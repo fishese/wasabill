@@ -36,7 +36,7 @@ test('dish summary combines all diners and includes custom dishes in menu order'
   h.run(`currentLang='en'; settings.seasonal=[{id:'seas_uni',name:'Uni special',price:12,seasonal:true}];
     tally.people=[{name:'A',counts:{red:3,silver:2,seas_uni:1}},{name:'B',counts:{red:5,silver:3,seas_uni:1,gold:0,removed:99}}]`);
   const rows=JSON.parse(h.run('JSON.stringify(getDishCountSummary())'));
-  assert.deepEqual(rows,[{id:'red',name:'Red Plate',count:8},{id:'silver',name:'Silver Plate',count:5},{id:'seas_uni',name:'Uni special',count:2}]);
+  assert.deepEqual(rows,[{id:'red',name:'Red Plate',price:h.run("dishById('red').price"),count:8},{id:'silver',name:'Silver Plate',price:h.run("dishById('silver').price"),count:5},{id:'seas_uni',name:'Uni special',price:12,count:2}]);
   h.run('isOnline=true');
   assert.equal(h.run('getDishCountSummary().reduce((sum,d)=>sum+d.count,0)'),h.run('computeBillBreakdown().grandPlates'));
 });
@@ -77,6 +77,8 @@ test('bill recalculation updates an open summary after remote or local count cha
   h.el('dishSummaryDialog').open=true;
   h.run("tally.people=[{counts:{red:8}}]"); h.recalculate();
   assert.ok(h.el('dishSummaryList').innerHTML.includes('<strong>8</strong>'));
+  h.run('settings.standard[0].price=0'); h.recalculate();
+  assert.ok(h.el('dishSummaryList').innerHTML.includes('class="dish-summary-price">$0</small>'));
   h.run('tally.people[0].counts={}'); h.recalculate();
   assert.equal(h.el('dishSummaryList').innerHTML,'');
   assert.equal(h.el('dishSummaryEmpty').hidden,false);

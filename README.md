@@ -8,7 +8,8 @@ Live site: [wasabill.fishese.cc](https://wasabill.fishese.cc/).
 ## Dish count summary
 
 Tap the bottom total bar to see the combined count for each ordered dish across
-all diners, including custom seasonal items. Zero-count dishes are omitted. The
+all diners, including custom seasonal items, with each unit price beside its name.
+Zero-count dishes are omitted. The
 popup stays up to date with bill changes and supports Close, Escape, or tapping
 outside it. Standard dish labels follow the selected language.
 
@@ -54,7 +55,7 @@ for covered cases, open risks, and a manual test checklist.
 Serve the repository with a local static HTTP server for browser testing; use
 localhost or HTTPS for service-worker/clipboard support. GitHub Pages serves
 `master` from the repository root. Bump `CACHE` in `sw.js` when changing shipped
-client assets; the current version is `sushi-split-v19`.
+client assets; the current version is `sushi-split-v20`.
 
 ## Backend and privacy
 

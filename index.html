@@ -267,10 +267,11 @@
   .grand-hint{display:block;font-size:11px;color:var(--muted);margin-top:3px}
   .dish-summary{border:none;border-radius:24px;padding:24px;width:calc(100% - 40px);max-width:380px;max-height:80vh;overflow-y:auto;color:var(--ink);background:var(--bg);box-shadow:var(--shadow)}
   .dish-summary::backdrop{background:rgba(58,53,50,.55)}
-  .dish-summary h2{margin:0 0 16px;font-size:20px}
+  .dish-summary h2{margin:0 0 14px;font-size:18px}
   .dish-summary ul{list-style:none;margin:0 0 16px;padding:0}
-  .dish-summary li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line)}
+  .dish-summary li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.4}
   .dish-summary li span{overflow-wrap:anywhere;min-width:0}
+  .dish-summary-price{display:inline-block;margin-left:6px;white-space:nowrap;color:var(--muted);font-size:12px}
   .dish-summary li strong{flex-shrink:0;font-variant-numeric:tabular-nums}
   .dish-summary .btn{width:100%}
   
@@ -468,9 +469,17 @@
   .create-menu-sources{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
   .create-menu-sources select{width:100%;min-width:0;padding:10px 6px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-size:14px}
   .create-menu-sources label{display:block}
-  .menu-row{display:flex;gap:10px;align-items:center;padding:12px 0;border-top:1px dashed var(--line)}
-  .menu-row:first-child{border-top:none}.menu-row-main{flex:1;min-width:0}.menu-row-name{font-weight:800}.menu-row-meta{font-size:12px;color:var(--muted);margin-top:2px}
-  .menu-row-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.menu-note{font-size:12px;color:var(--muted);margin:6px 0 0}
+  #savedMenusOverlay .lobby-card{max-width:480px}
+  .menu-row{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 0;border-top:1px dashed var(--line)}
+  .menu-row:first-child{border-top:none}.menu-row-main{min-width:0;overflow-wrap:anywhere}.menu-row-name{font-weight:800;font-size:15px}.menu-row-meta{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5}
+  .menu-row-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .menu-row-actions .btn{min-width:0;min-height:40px;padding:8px 6px;font-size:12px;white-space:nowrap}
+  .menu-note{font-size:12px;color:var(--muted);margin:6px 0 0}
+  .save-menu-types{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+  .save-menu-types label{display:flex;align-items:center;gap:6px}
+  .save-menu-types input{flex-shrink:0}
+  @media(min-width:380px){.menu-row-actions{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  @media(max-width:480px){#savedMenusOverlay .lobby-card{padding:24px 20px}}
 </style>
 </head>
 <body>
@@ -544,7 +553,7 @@
     <h1 id="lblSaveMenuTitle" style="margin:0 0 14px;font-size:18px;text-align:center;">Save menu</h1>
     <input class="text" id="saveMenuName" placeholder="Menu name" style="margin-bottom:8px;">
     <input class="text" id="saveMenuRestaurant" placeholder="Restaurant (optional)" style="margin-bottom:10px;">
-    <div class="muted" style="display:block;margin-bottom:12px;"><label><input type="radio" name="saveMenuType" value="full" checked> <span id="lblFullMenuOption">Full menu</span></label> &nbsp; <label><input type="radio" name="saveMenuType" value="seasonal"> <span id="lblSeasonalMenuOption">Seasonal specials only</span></label></div>
+    <div class="muted save-menu-types"><label><input type="radio" name="saveMenuType" value="full" checked> <span id="lblFullMenuOption">Full menu</span></label><label><input type="radio" name="saveMenuType" value="seasonal"> <span id="lblSeasonalMenuOption">Seasonal specials only</span></label></div>
     <button class="btn primary" id="saveMenuSubmitBtn" style="width:100%;">Save menu</button>
     <button class="btn ghost" id="saveMenuCancelBtn" style="width:100%;margin-top:8px;">Cancel</button>
   </div>
@@ -1963,6 +1972,7 @@ function getDishCountSummary() {
   return allDishes().map(dish => ({
     id: dish.id,
     name: getDishName(dish),
+    price: dish.price,
     count: tally.people.reduce((sum, person) => {
       const count = person.counts[dish.id];
       return sum + (Number.isFinite(count) && count > 0 ? count : 0);
@@ -1975,7 +1985,7 @@ function renderDishSummary() {
   document.getElementById('dishSummaryTitle').textContent = t.dishSummaryTitle;
   document.getElementById('dishSummaryCloseBtn').textContent = t.closeBtn;
   document.getElementById('dishSummaryList').innerHTML = rows.map(dish =>
-    `<li><span>${escapeHtml(dish.name)}</span><strong>${dish.count}</strong></li>`
+    `<li><span>${escapeHtml(dish.name)}<small class="dish-summary-price">${money(dish.price)}</small></span><strong>${dish.count}</strong></li>`
   ).join('');
   const empty = document.getElementById('dishSummaryEmpty');
   empty.textContent = t.dishSummaryEmpty;
