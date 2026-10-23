@@ -84,6 +84,49 @@ test('bill recalculation updates an open summary after remote or local count cha
   assert.equal(h.el('dishSummaryEmpty').hidden,false);
 });
 
+test('diner summary uses final bill amounts for service charge, discount and rounding combinations', () => {
+  const h=harness();
+  h.run(`currentLang='en'; settings.standard=[{id:'red',price:12.3}];
+    tally.people=[{name:'Alice',counts:{red:2}},{name:'Bob',counts:{red:1}},{name:'Empty',counts:{}}]`);
+  const cases=[
+    {service:false,discount:{enabled:false,type:'pct',amount:10},cents:[2460,1230,0]},
+    {service:true,discount:{enabled:false,type:'pct',amount:10},cents:[2706,1353,0]},
+    {service:false,discount:{enabled:true,type:'pct',amount:10},cents:[2214,1107,0]},
+    {service:true,discount:{enabled:true,type:'pct',amount:10},cents:[2460,1230,0]},
+    {service:false,discount:{enabled:true,type:'fixed',amount:5},cents:[2127,1063,0]},
+    {service:true,discount:{enabled:true,type:'fixed',amount:5},cents:[2373,1186,0]}
+  ];
+  for (const c of cases) for (const rounding of [false,true]) {
+    h.ctx.options=c;
+    h.run(`settings.serviceCharge=options.service;settings.discount=options.discount;settings.rounding=${rounding};renderDishSummary()`);
+    const html=h.el('dinerSummaryList').innerHTML;
+    const amounts=[...html.matchAll(/class="diner-summary-total">([^<]*)</g)].map(m=>m[1]);
+    const expected=c.cents.map(cents=>rounding?Math.round(cents/100):cents/100);
+    h.ctx.expected=expected;
+    assert.deepEqual(amounts,JSON.parse(h.run('JSON.stringify(expected.map(money))')));
+    assert.deepEqual([...html.matchAll(/class="diner-summary-count">([^<]*)</g)].map(m=>m[1]),['2 plates','1 plates','0 plates']);
+    const details=h.run('computeBillBreakdown().details');
+    details.forEach((d,i)=>assert.equal(Math.round(d.total*100),Math.round(expected[i]*100)));
+  }
+});
+
+test('open diner summary stays current and safely labels unnamed and renamed diners', () => {
+  const h=harness(); h.run('renderStickyNav=()=>{}');
+  h.el('dishSummaryDialog').open=true;
+  h.run("currentLang='en'; tally.people=[{name:'',counts:{red:1}}]");
+  h.recalculate();
+  assert.ok(h.el('dinerSummaryList').innerHTML.includes('Person 1'));
+  h.run(`tally.people[0].name='<img src=x onerror="alert(1)">';tally.people[0].counts.red=3`);
+  h.recalculate();
+  assert.ok(h.el('dinerSummaryList').innerHTML.includes('3 plates'));
+  assert.ok(!h.el('dinerSummaryList').innerHTML.includes('<img'));
+  assert.ok(h.el('dinerSummaryList').innerHTML.includes('&lt;img'));
+  h.run("currentLang='zh';tally.people[0].name='';renderDishSummary()");
+  assert.equal(h.el('dinerSummaryTitle').textContent,'每人總計');
+  assert.ok(h.el('dinerSummaryList').innerHTML.includes('用餐者 1'));
+  assert.ok(h.el('dinerSummaryList').innerHTML.includes('3 碟'));
+});
+
 test('entire inline application script parses, including event wiring', () => {
   for (const match of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)) {
     if (match[1].trim()) assert.doesNotThrow(() => new vm.Script(match[1]));

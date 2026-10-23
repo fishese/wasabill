@@ -5,13 +5,15 @@ Supabase rooms, and saved/shareable menus.
 
 Live site: [wasabill.fishese.cc](https://wasabill.fishese.cc/).
 
-## Dish count summary
+## Bill summary
 
 Tap the bottom total bar to see the combined count for each ordered dish across
 all diners, including custom seasonal items, with each unit price beside its name.
-Zero-count dishes are omitted. The
-popup stays up to date with bill changes and supports Close, Escape, or tapping
-outside it. Standard dish labels follow the selected language.
+Zero-count dishes are omitted. A separate diner section lists each person's
+name, total dish count, and final amount in one row. These amounts include any
+enabled service charge, discount, and rounding, matching the main screen.
+The popup stays up to date with bill changes and supports Close, Escape, or
+tapping outside it. Labels follow the selected language.
 
 ## Saved menus
 
@@ -55,7 +57,7 @@ for covered cases, open risks, and a manual test checklist.
 Serve the repository with a local static HTTP server for browser testing; use
 localhost or HTTPS for service-worker/clipboard support. GitHub Pages serves
 `master` from the repository root. Bump `CACHE` in `sw.js` when changing shipped
-client assets; the current version is `sushi-split-v20`.
+client assets; the current version is `sushi-split-v21`.
 
 ## Backend and privacy
 

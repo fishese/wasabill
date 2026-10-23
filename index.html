@@ -268,11 +268,17 @@
   .dish-summary{border:none;border-radius:24px;padding:24px;width:calc(100% - 40px);max-width:380px;max-height:80vh;overflow-y:auto;color:var(--ink);background:var(--bg);box-shadow:var(--shadow)}
   .dish-summary::backdrop{background:rgba(58,53,50,.55)}
   .dish-summary h2{margin:0 0 14px;font-size:18px}
+  .dish-summary h3{margin:20px 0 4px;font-size:14px}
+  .dish-summary h2 + h3{margin-top:0}
   .dish-summary ul{list-style:none;margin:0 0 16px;padding:0}
   .dish-summary li{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;line-height:1.4}
   .dish-summary li span{overflow-wrap:anywhere;min-width:0}
   .dish-summary-price{display:inline-block;margin-left:6px;white-space:nowrap;color:var(--muted);font-size:12px}
   .dish-summary li strong{flex-shrink:0;font-variant-numeric:tabular-nums}
+  .dish-summary li.diner-summary-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(64px,max-content);align-items:center;gap:8px}
+  .dish-summary .diner-summary-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .diner-summary-count{white-space:nowrap;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+  .diner-summary-total{text-align:right;white-space:nowrap}
   .dish-summary .btn{width:100%}
   
 .grand .g {
@@ -775,8 +781,11 @@
 
 <dialog class="dish-summary" id="dishSummaryDialog" aria-labelledby="dishSummaryTitle">
   <h2 id="dishSummaryTitle"></h2>
-  <ul id="dishSummaryList"></ul>
+  <h3 id="dishCountsTitle"></h3>
+  <ul id="dishSummaryList" aria-labelledby="dishCountsTitle"></ul>
   <p class="muted" id="dishSummaryEmpty"></p>
+  <h3 id="dinerSummaryTitle"></h3>
+  <ul id="dinerSummaryList" aria-labelledby="dinerSummaryTitle"></ul>
   <button type="button" class="btn ghost" id="dishSummaryCloseBtn" autofocus></button>
 </dialog>
 
@@ -881,7 +890,7 @@ const i18n = {
     shareBtn:'Share', shareModalTitle:'Invite to this room',
     shareQrCaption:'Or scan to join', copyLinkBtn:'Copy link',
     nativeShareBtn:'Share...', closeBtn:'Close',
-    dishSummaryTitle:'Dish counts', dishSummaryHint:'Tap to see dish counts', dishSummaryEmpty:'No dishes added yet.',
+    dishSummaryTitle:'Bill summary', dishCountsTitle:'Dish counts', dinerSummaryTitle:'Diner totals', dishSummaryHint:'Tap to see bill summary', dishSummaryEmpty:'No dishes added yet.',
     shareInviteText:'Join my Kaiten Sushi bill: {code}',
     pinSelfTitle:'Pin my tile to the top',
     closeRoomBtnLabel:'Close Room',
@@ -976,7 +985,7 @@ const i18n = {
     shareBtn:'分享', shareModalTitle:'邀請加入呢個房間',
     shareQrCaption:'或者掃描加入', copyLinkBtn:'複製連結',
     nativeShareBtn:'分享...', closeBtn:'關閉',
-    dishSummaryTitle:'各款碟數', dishSummaryHint:'按此查看各款碟數', dishSummaryEmpty:'暫時未有碟數。',
+    dishSummaryTitle:'帳單總覽', dishCountsTitle:'各款碟數', dinerSummaryTitle:'每人總計', dishSummaryHint:'按此查看帳單總覽', dishSummaryEmpty:'暫時未有碟數。',
     shareInviteText:'嚟同我一齊計數碟郎帳單：{code}',
     pinSelfTitle:'將我嘅卡置頂',
     closeRoomBtnLabel:'結束帳單',
@@ -1980,9 +1989,11 @@ function getDishCountSummary() {
   })).filter(dish => dish.count > 0);
 }
 
-function renderDishSummary() {
+function renderDishSummary(bd = computeBillBreakdown()) {
   const t = i18n[currentLang], rows = getDishCountSummary();
   document.getElementById('dishSummaryTitle').textContent = t.dishSummaryTitle;
+  document.getElementById('dishCountsTitle').textContent = t.dishCountsTitle;
+  document.getElementById('dinerSummaryTitle').textContent = t.dinerSummaryTitle;
   document.getElementById('dishSummaryCloseBtn').textContent = t.closeBtn;
   document.getElementById('dishSummaryList').innerHTML = rows.map(dish =>
     `<li><span>${escapeHtml(dish.name)}<small class="dish-summary-price">${money(dish.price)}</small></span><strong>${dish.count}</strong></li>`
@@ -1990,6 +2001,12 @@ function renderDishSummary() {
   const empty = document.getElementById('dishSummaryEmpty');
   empty.textContent = t.dishSummaryEmpty;
   empty.hidden = rows.length > 0;
+  // Use the main bill's final totals, including its service charge, discount
+  // allocation and rounding. Keep each diner to one compact row.
+  document.getElementById('dinerSummaryList').innerHTML = bd.details.map((diner, idx) => {
+    const name = escapeHtml(diner.name || (t.personDefault + (idx + 1)));
+    return `<li class="diner-summary-row"><span class="diner-summary-name" title="${name}">${name}</span><span class="diner-summary-count">${diner.plates}${t.plates}</span><strong class="diner-summary-total">${money(diner.total)}</strong></li>`;
+  }).join('');
 }
 
 function openDishSummary() {
@@ -2022,7 +2039,7 @@ function recalc() {
   document.getElementById('grandSub').textContent = `${t.totalBillBase}${noteStr} · ${t.countPrefix}${tally.people.length}${unit} · ${t.totalPlates}: ${bd.grandPlates}${t.plates}`;
   
   renderStickyNav(bd);
-  if (document.getElementById('dishSummaryDialog').open) renderDishSummary();
+  if (document.getElementById('dishSummaryDialog').open) renderDishSummary(bd);
 }
 
 /* ── render settings ── */
