@@ -1033,12 +1033,61 @@ let roomChannel = null;             // the live realtime subscription for the cu
 let browserOnline = navigator.onLine;  // does the browser itself think it has a connection
 let channelConnected = false;          // is our realtime subscription actually live right now
 let roomSession = 0; // invalidates delayed responses after changing modes/rooms
+let roomChangeVersion = 0;
+let resyncInProgress = false;
+let resyncRequired = false;
+let pendingTapWrites = new Set();
+let roomEditQueue = Promise.resolve();
+
+function sendRoomEdit(name, params, session, billId) {
+  const pending = roomEditQueue.then(() => {
+    if (!sameRoomSession(session, billId)) return {error: null};
+    return supabaseClient.rpc(name, params);
+  });
+  roomEditQueue = pending.catch(() => {});
+  pendingTapWrites.add(pending);
+  pending.then(result => {
+    pendingTapWrites.delete(pending);
+    if (result.error && sameRoomSession(session, billId)) {
+      console.error(name + ' failed:', result.error);
+      toast(i18n[currentLang].onlineSaveFailed);
+      resyncRoom();
+    }
+  }, error => {
+    pendingTapWrites.delete(pending);
+    if (sameRoomSession(session, billId)) {
+      console.error(name + ' failed:', error);
+      toast(i18n[currentLang].onlineSaveFailed);
+      resyncRoom();
+    }
+  });
+}
+
+function sendTap(name, params, session, billId, message) {
+  const pending = Promise.resolve().then(() => supabaseClient.rpc(name, params));
+  pendingTapWrites.add(pending);
+  pending.then(result => {
+    pendingTapWrites.delete(pending);
+    if (result.error && sameRoomSession(session, billId)) {
+      console.error(name + ' failed:', result.error);
+      toast(message);
+      resyncRoom();
+    }
+  }, error => {
+    pendingTapWrites.delete(pending);
+    if (sameRoomSession(session, billId)) {
+      console.error(name + ' failed:', error);
+      toast(message);
+      resyncRoom();
+    }
+  });
+}
 
 function sameRoomSession(session, billId) {
   return isOnline && roomSession === session && getRoom()?.bill_id === billId;
 }
 
-function isConnected() { return browserOnline && channelConnected; }
+function isConnected() { return browserOnline && channelConnected && !resyncRequired; }
 
 function updateConnectionUI() {
   const banner = document.getElementById('connectionBanner');
@@ -1150,7 +1199,19 @@ function fresh() {
     discount:{enabled:false, type:'pct', amount:0}
   };
 }
-function saveSettings() { if (isOnline) return; localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); }
+let storageWarningShown = false;
+function storageFailureMessage() {
+  return currentLang === 'zh' ? '瀏覽器無法儲存資料。請檢查瀏覽器儲存空間或權限。' : 'The browser could not save data. Check its storage space and permissions.';
+}
+function saveLocalData(key, value) {
+  try { localStorage.setItem(key, value); storageWarningShown = false; return true; }
+  catch (error) {
+    console.error('Local storage write failed:', error);
+    if (!storageWarningShown) { storageWarningShown = true; alert(storageFailureMessage()); }
+    return false;
+  }
+}
+function saveSettings() { if (isOnline) return true; return saveLocalData(LS_SETTINGS, JSON.stringify(settings)); }
 function loadTally() {
   try {
     const t = JSON.parse(localStorage.getItem(LS_TALLY));
@@ -1166,7 +1227,7 @@ function loadTally() {
   } catch(e) {}
   return { people:[{name:'', counts:{}}] };
 }
-function saveTally() { if (isOnline) return; localStorage.setItem(LS_TALLY, JSON.stringify(tally)); }
+function saveTally() { if (isOnline) return true; return saveLocalData(LS_TALLY, JSON.stringify(tally)); }
 
 /* ── saved menus: schema, persistence and application ── */
 function menuId() { return 'menu_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8); }
@@ -1217,7 +1278,10 @@ function loadSavedMenus() {
     } catch(e) { return []; }
   });
 }
-function saveSavedMenus(menus) { localStorage.setItem(LS_MENUS, JSON.stringify(menus)); }
+function saveSavedMenus(menus) {
+  try { localStorage.setItem(LS_MENUS, JSON.stringify(menus)); }
+  catch (error) { console.error('Menu storage write failed:', error); throw new Error(storageFailureMessage()); }
+}
 function portableMenu(menu) { const m = normalizeMenuV1(menu); return m.restaurant ? m : (() => { delete m.restaurant; return m; })(); }
 function serializeCurrentMenu(type, metadata) {
   return normalizeMenuV1({wasabillMenu:1, type, name:metadata.name, restaurant:metadata.restaurant, standard:type === 'full' ? settings.standard.map(d => ({id:d.id, price:d.price})) : [], seasonal:settings.seasonal.map(d => ({name:d.name, price:d.price}))});
@@ -1328,7 +1392,7 @@ function openSavedMenus() {
     action(t.shareBtn, () => shareMenu(menu)); action(t.exportMenuBtn, () => downloadMenu(menu));
     action(t.updateMenuBtn, () => { const menus=loadSavedMenus(); const idx=menus.findIndex(m => m.id === menu.id); if (idx < 0) return; try { const current=serializeCurrentMenu(menu.type, menu); if (menu.type === 'seasonal' && !current.seasonal.length) throw new Error(t.emptySeasonalMenu); menus[idx]={...current,id:menu.id,createdAt:menu.createdAt,updatedAt:new Date().toISOString()}; saveSavedMenus(menus); openSavedMenus(); toast(t.menuUpdatedToast); } catch(e) { alert(e.message); } });
     action(t.duplicateMenuBtn, () => { try { const copy=persistMenu({...menu, name:`${menu.name.slice(0, 95)} copy`}); openSavedMenus(); toast(t.duplicateMenuToast.replace('{name}', copy.name)); } catch(e) { alert(e.message); } });
-    action(t.editMenuBtn, () => editSavedMenu(menu.id)); action(t.deleteMenuBtn, () => { if (!confirm(t.confirmDeleteMenu.replace('{name}', menu.name))) return; saveSavedMenus(loadSavedMenus().filter(m => m.id !== menu.id)); openSavedMenus(); });
+    action(t.editMenuBtn, () => editSavedMenu(menu.id)); action(t.deleteMenuBtn, () => { if (!confirm(t.confirmDeleteMenu.replace('{name}', menu.name))) return; try { saveSavedMenus(loadSavedMenus().filter(m => m.id !== menu.id)); openSavedMenus(); } catch(e) { alert(e.message); } });
     row.append(main, actions); list.appendChild(row);
   });
   document.getElementById('savedMenusOverlay').classList.remove('hidden');
@@ -1589,29 +1653,30 @@ function allDishes()  { return [...settings.standard, ...settings.seasonal]; }
 function dishById(id) { return allDishes().find(d => d.id === id); }
 function personTotal(p) {
   let t = 0;
-  for (const id in p.counts) { const d = dishById(id); if (d) t += d.price * p.counts[id]; }
-  return t;
+  for (const id in p.counts) { const d = dishById(id); if (d) t += Math.round((d.price + Number.EPSILON) * 100) * p.counts[id]; }
+  return t / 100;
 }
 
 /* ── consolidated math ── */
 function computeBillBreakdown() {
   const svcRate = settings.serviceCharge ? SERVICE_RATE : 0;
-  const rawTotals = tally.people.map(personTotal);
-  const grandRaw  = rawTotals.reduce((a, b) => a + b, 0);
+  const rawCents = tally.people.map(p => Math.round(personTotal(p) * 100));
+  const rawTotals = rawCents.map(cents => cents / 100);
+  const grandCents = rawCents.reduce((a, b) => a + b, 0);
+  const grandRaw = grandCents / 100;
 
-  let discAmt = 0;
+  let discountCents = 0;
   if (settings.discount.enabled && settings.discount.amount > 0) {
-    discAmt = settings.discount.type === 'pct'
-      ? grandRaw * (settings.discount.amount / 100)
-      : Math.min(settings.discount.amount, grandRaw);
+    discountCents = settings.discount.type === 'pct'
+      ? Math.round(grandCents * settings.discount.amount / 100)
+      : Math.min(Math.round(settings.discount.amount * 100), grandCents);
   }
 
   // Allocate whole cents by largest remainder. Giving all rounding error to
   // the last person could make their discount negative, even with no food.
-  const discountCents = Math.round(discAmt * 100);
-  discAmt = discountCents / 100;
-  const shares = rawTotals.map((sub, idx) => {
-    const exact = grandRaw > 0 ? sub / grandRaw * discountCents : 0;
+  const discAmt = discountCents / 100;
+  const shares = rawCents.map((sub, idx) => {
+    const exact = grandCents > 0 ? sub / grandCents * discountCents : 0;
     return {idx, cents:Math.floor(exact), remainder:exact - Math.floor(exact)};
   });
   let remaining = discountCents - shares.reduce((sum, s) => sum + s.cents, 0);
@@ -1619,17 +1684,19 @@ function computeBillBreakdown() {
     .forEach(s => { if (remaining > 0) { s.cents++; remaining--; } });
   const personDiscs = shares.map(s => s.cents / 100);
 
-  let grandFinal = 0;
+  let grandFinalCents = 0;
   let grandPlates = 0;
   
   const details = tally.people.map((p, idx) => {
     const sub        = rawTotals[idx];
-    const fee        = svcRate > 0 ? Math.round(sub * svcRate * 100) / 100 : 0;
+    const feeCents   = svcRate > 0 ? Math.round(rawCents[idx] * svcRate) : 0;
+    const fee        = feeCents / 100;
     const personDisc = personDiscs[idx];
-    let total        = sub + fee - personDisc;
+    let totalCents   = rawCents[idx] + feeCents - shares[idx].cents;
     
-    if (settings.rounding) total = Math.round(total);
-    grandFinal += total;
+    if (settings.rounding) totalCents = Math.round(totalCents / 100) * 100;
+    grandFinalCents += totalCents;
+    const total = totalCents / 100;
 
     let personPlates = 0;
     for (const dish of allDishes()) {
@@ -1644,7 +1711,7 @@ function computeBillBreakdown() {
     };
   });
 
-  return { details, grandRaw, grandFinal, grandPlates, svcRate, discAmt };
+  return { details, grandRaw, grandFinal: grandFinalCents / 100, grandPlates, svcRate, discAmt };
 }
 
 /* ── render tally ── */
@@ -1683,9 +1750,11 @@ function setPeople(delta) {
   if (isOnline) {
     const room = getRoom();
     if (!room) return;
+    const session = roomSession;
 
     if (delta > 0) {
       supabaseClient.rpc('add_diner', { p_bill: room.bill_id, p_name: '' }).then(({ data: newId, error }) => {
+        if (!sameRoomSession(session, room.bill_id)) return;
         if (error || !newId) { console.error('add_diner failed:', error); toast(t.onlineSaveFailed); return; }
         if (!tally.people.some(p => p.id === newId)) { // guard against the realtime echo racing us here
           tally.people.push({ id: newId, name: '', counts: {}, claimed: false });
@@ -1740,6 +1809,7 @@ function changeDishCount(pIndex, d, delta) {
 
   if (isOnline) {
     const room = getRoom();
+    const session = roomSession;
     const itemId = menuItemIdByDishKey[d.id];
     if (!room || !itemId) return;
     if (!isConnected()) {
@@ -1761,12 +1831,10 @@ function changeDishCount(pIndex, d, delta) {
       const roundId = room.device_id + '_' + Date.now();
       const dinerIds = tally.people.map(p => p.id);
       dinerIds.forEach(id => seenEventIds.add(roundId + ':' + id)); // matches the server's derived event_id per diner
-      supabaseClient.rpc('tap_everyone', {
+      sendTap('tap_everyone', {
         p_bill: room.bill_id, p_item: itemId, p_delta: delta,
         p_round_id: roundId, p_diner_ids: dinerIds, p_device: room.device_id
-      }).then(({ error }) => {
-        if (error) { console.error('tap_everyone failed:', error); toast(t.onlineTapFailed); }
-      });
+      }, session, room.bill_id, t.onlineTapFailed);
 
     } else {
       if (applyAll && delta < 0) {
@@ -1782,12 +1850,10 @@ function changeDishCount(pIndex, d, delta) {
 
       const eventId = room.device_id + '_' + Date.now() + '_' + Math.random().toString(36).slice(2);
       seenEventIds.add(eventId);
-      supabaseClient.rpc('tap', {
+      sendTap('tap', {
         p_bill: room.bill_id, p_diner: person.id, p_item: itemId,
         p_delta: delta, p_event_id: eventId, p_device: room.device_id
-      }).then(({ error }) => {
-        if (error) { console.error('tap failed:', error); toast(t.onlineTapFailed); }
-      });
+      }, session, room.bill_id, t.onlineTapFailed);
     }
 
     recalc();
@@ -1912,8 +1978,7 @@ function renderTally() {
       inp.onblur = () => {
         const room = getRoom();
         if (!room || !p.id) return;
-        supabaseClient.rpc('rename_diner', { p_bill: room.bill_id, p_diner: p.id, p_name: p.name })
-          .then(({ error }) => { if (error) { console.error('rename_diner failed:', error); toast(i18n[currentLang].onlineSaveFailed); } });
+        sendRoomEdit('rename_diner', { p_bill: room.bill_id, p_diner: p.id, p_name: p.name }, roomSession, room.bill_id);
       };
     }
 
@@ -2173,8 +2238,18 @@ function getDeviceId() {
   }
   return id;
 }
-function saveRoom(room) { localStorage.setItem('kaiten_room_v1', JSON.stringify(room)); }
-function getRoom() { try { return JSON.parse(localStorage.getItem('kaiten_room_v1')); } catch(e) { return null; } }
+let currentRoom;
+function saveRoom(room) { currentRoom = room; localStorage.setItem('kaiten_room_v1', JSON.stringify(room)); }
+function getRoom() {
+  if (currentRoom !== undefined) return currentRoom;
+  try { currentRoom = JSON.parse(localStorage.getItem('kaiten_room_v1')); } catch(e) { currentRoom = null; }
+  return currentRoom;
+}
+function clearRoom() {
+  const saved = (() => { try { return JSON.parse(localStorage.getItem('kaiten_room_v1')); } catch(e) { return null; } })();
+  if (!saved || saved.bill_id === getRoom()?.bill_id) localStorage.removeItem('kaiten_room_v1');
+  currentRoom = null;
+}
 
 // Push a partial settings change to the server. No-op offline. The realtime
 // echo (applyRemoteBillSettings) is naturally idempotent -- we've already
@@ -2189,9 +2264,7 @@ function syncSettings(partial) {
   if ('discountEnabled'  in partial) params.p_discount_enabled = partial.discountEnabled;
   if ('discountType'     in partial) params.p_discount_type    = partial.discountType;
   if ('discountAmount'   in partial) params.p_discount_amount  = partial.discountAmount;
-  supabaseClient.rpc('update_settings', params).then(({ error }) => {
-    if (error) { console.error('update_settings failed:', error); toast(i18n[currentLang].onlineSaveFailed); }
-  });
+  sendRoomEdit('update_settings', params, roomSession, room.bill_id);
 }
 
 // Push a single menu item's edited field(s) to the server. No-op offline.
@@ -2200,9 +2273,7 @@ function syncMenuItem(dishKey, fields) {
   const room = getRoom();
   const itemId = menuItemIdByDishKey[dishKey];
   if (!room || !itemId) return;
-  supabaseClient.rpc('update_menu_item', { p_bill: room.bill_id, p_item: itemId, ...fields }).then(({ error }) => {
-    if (error) { console.error('update_menu_item failed:', error); toast(i18n[currentLang].onlineSaveFailed); }
-  });
+  sendRoomEdit('update_menu_item', { p_bill: room.bill_id, p_item: itemId, ...fields }, roomSession, room.bill_id);
 }
 
 function showRoomBadge(roomCode) {
@@ -2261,7 +2332,7 @@ function goOfflineFork() {
 
   isOnline = false; // flips saveSettings()/saveTally() back on, see below
   if (roomChannel) { supabaseClient.removeChannel(roomChannel); roomChannel = null; }
-  localStorage.removeItem('kaiten_room_v1');
+  clearRoom();
   localStorage.setItem('kaiten_fork_label_v1', JSON.stringify({
     roomCode: room ? room.room_code : null,
     forkedAt: new Date().toISOString()
@@ -2398,6 +2469,7 @@ async function submitCreatePanel() {
   }
   setCreatePanelBusy(true);
   try {
+    let seedFailed = false;
     const { data, error } = await supabaseClient.rpc('create_bill', { p_host_name: name });
     if (error || !data) {
       console.error('create_bill failed:', error);
@@ -2412,16 +2484,16 @@ async function submitCreatePanel() {
     // requests happened to land in.
     for (const d of createPanelStandard) {
       const r = await supabaseClient.rpc('add_menu_item', { p_bill: data.bill.id, p_dish_key: d.id, p_name: d.name, p_price: d.price, p_kind: 'standard' });
-      if (r.error) console.error('seed dish failed:', d.id, r.error);
+      if (r.error) { seedFailed = true; console.error('seed dish failed:', d.id, r.error); }
     }
     for (const dinerName of createPanelDiners) {
       const r = await supabaseClient.rpc('add_diner', { p_bill: data.bill.id, p_name: dinerName });
-      if (r.error) console.error('add_diner (panel) failed:', dinerName, r.error);
+      if (r.error) { seedFailed = true; console.error('add_diner (panel) failed:', dinerName, r.error); }
     }
     for (const dish of createPanelSeasonal) {
       const dishKey = 'seas_' + Date.now() + '_' + Math.floor(Math.random() * 1e6);
       const r = await supabaseClient.rpc('add_menu_item', { p_bill: data.bill.id, p_dish_key: dishKey, p_name: dish.name, p_price: dish.price, p_kind: 'seasonal' });
-      if (r.error) console.error('add seasonal (panel) failed:', dish.name, r.error);
+      if (r.error) { seedFailed = true; console.error('add seasonal (panel) failed:', dish.name, r.error); }
     }
 
     // re-fetch the full room state now that everything's seeded, so the fold includes it all
@@ -2438,6 +2510,7 @@ async function submitCreatePanel() {
     document.getElementById('createPanelOverlay').classList.add('hidden');
     hideLobby();
     toast(t.lobbyRoomCreated.replace('{code}', fresh.data.bill.room_code));
+    if (seedFailed) alert(currentLang === 'zh' ? '部分食客或菜式未能儲存，請檢查帳單並重新加入。' : 'Some diners or dishes could not be saved. Please check the bill and add them again.');
     claimDiner(data.host_diner_id); // you obviously are the diner you just created
   } catch (err) {
     console.error('create room failed:', err);
@@ -2580,7 +2653,7 @@ function useOffline() {
   roomSession++;
   // Choosing the standalone mode explicitly abandons any saved room resume
   // pointer. Keeping it would mislabel later offline history with that room.
-  localStorage.removeItem('kaiten_room_v1');
+  clearRoom();
   hideLobby();
 }
 
@@ -2603,7 +2676,7 @@ async function restoreSavedRoom() {
   // Active room codes can eventually be reused after an old bill closes, so
   // match the immutable bill UUID too before resuming silently.
   if (!data || !data.bill || data.bill.id !== room.bill_id) {
-    localStorage.removeItem('kaiten_room_v1'); // closed, expired, or otherwise gone
+    clearRoom(); // closed, expired, or otherwise gone
     return false;
   }
 
@@ -2623,6 +2696,10 @@ async function restoreSavedRoom() {
 // runs unchanged on synced data.
 function enterRoom(snap) {
   roomSession++;
+  resyncInProgress = false;
+  resyncRequired = true;
+  pendingTapWrites = new Set();
+  roomEditQueue = Promise.resolve();
   applySnapshot(snap);
   subscribeToRoom(snap.bill.id);
 }
@@ -2691,10 +2768,9 @@ function applySnapshot(snap) {
 function subscribeToRoom(billId) {
   const session = roomSession;
   const current = () => sameRoomSession(session, billId);
-  const guarded = fn => payload => { if (current()) fn(payload); };
+  const guarded = fn => payload => { if (current()) { roomChangeVersion++; fn(payload); } };
   if (roomChannel) { supabaseClient.removeChannel(roomChannel); roomChannel = null; }
   channelConnected = false;
-  let firstConnect = true; // skip the redundant resync right after the very first subscribe
   roomChannel = supabaseClient
     .channel('room-' + billId)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'plate_events', filter: `bill_id=eq.${billId}` },
@@ -2714,7 +2790,7 @@ function subscribeToRoom(billId) {
           if (payload.new.status === 'closed') { handleBillClosed(); return; }
           applyRemoteBillSettings(payload.new);
         }))
-    .on('presence', { event: 'sync' }, guarded(() => updatePresenceUI()))
+    .on('presence', { event: 'sync' }, () => { if (current()) updatePresenceUI(); })
     .subscribe((status) => {
       if (!current()) return;
       const wasConnected = channelConnected;
@@ -2726,8 +2802,7 @@ function subscribeToRoom(billId) {
         const room = getRoom();
         roomChannel.track({ device_id: getDeviceId(), diner_id: room ? room.diner_id : null });
       }
-      if (channelConnected && !wasConnected && !firstConnect) resyncRoom();
-      if (channelConnected) firstConnect = false;
+      if (channelConnected && !wasConnected) resyncRoom();
     });
 }
 
@@ -2792,13 +2867,37 @@ function updatePresenceUI() {
 // current state and re-fold it -- guaranteed correct, never merges.
 async function resyncRoom() {
   const room = getRoom();
-  if (!room) return;
+  if (!room || resyncInProgress) return;
   const session = roomSession;
-  const { data, error } = await supabaseClient.rpc('join_room', { p_room: room.room_code });
-  if (!sameRoomSession(session, room.bill_id) || data?.bill?.id !== room.bill_id) return;
-  if (error || !data) { console.error('resync after reconnect failed:', error); return; }
-  applySnapshot(data);
-  toast(i18n[currentLang].connectionRestored);
+  resyncInProgress = true;
+  resyncRequired = true;
+  updateConnectionUI();
+  try {
+    while (pendingTapWrites.size && sameRoomSession(session, room.bill_id)) await Promise.allSettled([...pendingTapWrites]);
+    if (!sameRoomSession(session, room.bill_id)) return;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const version = roomChangeVersion;
+      const { data, error } = await supabaseClient.rpc('join_room', { p_room: room.room_code });
+      if (!sameRoomSession(session, room.bill_id)) return;
+      if (error) { console.error('resync after reconnect failed:', error); return; }
+      if (!data || data.bill?.id !== room.bill_id) { handleBillClosed(); return; }
+      if (version !== roomChangeVersion) continue;
+      applySnapshot(data);
+      resyncRequired = false;
+      toast(i18n[currentLang].connectionRestored);
+      return;
+    }
+    console.error('Room changed repeatedly while synchronizing');
+  } catch (error) { console.error('resync after reconnect failed:', error); }
+  finally {
+    if (sameRoomSession(session, room.bill_id)) {
+      resyncInProgress = false;
+      updateConnectionUI();
+      if (resyncRequired) setTimeout(() => {
+        if (sameRoomSession(session, room.bill_id) && browserOnline && channelConnected) resyncRoom();
+      }, 3000);
+    }
+  }
 }
 
 // A tap arrived from the server (could be our own echoed back, or someone else's).
@@ -2918,10 +3017,10 @@ function handleBillClosed() {
   const room = getRoom();
   const bd = computeBillBreakdown();
   if (confirm(t.confirmSaveHistory)) {
-    saveBillToHistory(bd, room ? room.room_code : null);
+    if (!saveBillToHistory(bd, room ? room.room_code : null)) return;
   }
   if (roomChannel) { supabaseClient.removeChannel(roomChannel); roomChannel = null; }
-  localStorage.removeItem('kaiten_room_v1');
+  clearRoom();
   alert(t.billClosedMsg);
   window.location.reload(); // simplest reliable path back to a clean lobby
 }
@@ -2933,7 +3032,7 @@ function handleBillClosed() {
 function saveCurrentBillToHistory() {
   const room = getRoom();
   const bd = computeBillBreakdown();
-  saveBillToHistory(bd, room ? room.room_code : null);
+  if (!saveBillToHistory(bd, room ? room.room_code : null)) return;
   renderHistory();
   toast(i18n[currentLang].savedToHistoryMsg);
 }
@@ -2948,7 +3047,7 @@ function saveBillToHistory(bd, roomCode) {
     grandRaw: bd.grandRaw, grandFinal: bd.grandFinal, grandPlates: bd.grandPlates,
     serviceCharge: settings.serviceCharge, discount: settings.discount
   });
-  localStorage.setItem('sushi_bill_history', JSON.stringify(history));
+  return saveLocalData('sushi_bill_history', JSON.stringify(history));
 }
 
 function formatHistoryEntry(entry) {
@@ -3192,7 +3291,7 @@ document.getElementById('menuImportApplyBtn').onclick = async () => {
     if (applied && pendingImportedMenu === menu) { closeMenuImportPreview(); document.getElementById('savedMenusOverlay').classList.add('hidden'); }
   } finally { button.disabled=false; }
 };
-document.getElementById('menuImportSaveBtn').onclick = () => { if (!pendingImportedMenu) return; persistMenu(pendingImportedMenu); closeMenuImportPreview(); toast(i18n[currentLang].menuSavedToast); };
+document.getElementById('menuImportSaveBtn').onclick = () => { if (!pendingImportedMenu) return; try { persistMenu(pendingImportedMenu); closeMenuImportPreview(); toast(i18n[currentLang].menuSavedToast); } catch(e) { alert(e.message); } };
 document.getElementById('menuImportCancelBtn').onclick = closeMenuImportPreview;
 document.getElementById('seasName').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('seasPrice').focus(); });
 document.getElementById('seasName').addEventListener('blur', e => { if (e.relatedTarget !== document.getElementById('addSeas')) addSeasonalIfComplete(); });

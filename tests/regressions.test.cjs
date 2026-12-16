@@ -31,6 +31,82 @@ const menu = (extra={}) => ({wasabillMenu:1,type:'full',name:'Test',standard:[{i
 const snapshot = { bill:{id:'bill-a', room_code:'room-a'}, diners:[{id:'diner-a',name:'A'}], menu_items:[], events:[] };
 function defer() { let resolve; const promise = new Promise(r=>resolve=r); return {promise,resolve}; }
 
+test('service charge rounds half cents correctly', () => {
+  const h=harness();
+  h.run("dishById('red').price=10.35; tally.people=[{counts:{red:1}}]");
+  assert.equal(h.run('computeBillBreakdown().details[0].fee'),1.04);
+});
+
+test('bill calculations add prices, fees and discounts in cents', () => {
+  const h=harness();
+  h.run("dishById('red').price=0.1; dishById('silver').price=0.2; tally.people=[{counts:{red:1,silver:1}},{counts:{red:1}}]; settings.serviceCharge=false; settings.discount={enabled:true,type:'fixed',amount:0.03}");
+  const bill=JSON.parse(h.run('JSON.stringify(computeBillBreakdown())'));
+  assert.equal(bill.grandRaw,0.4);
+  assert.equal(bill.grandFinal,0.37);
+  assert.equal(bill.details[0].total,0.28);
+  assert.equal(bill.details[1].total,0.09);
+});
+
+test('room refresh retries when realtime changes arrive during the snapshot', async () => {
+  const pending=defer(); let calls=0;
+  const h=harness({},async()=> ++calls === 1 ? pending.promise : {data:{...snapshot,bill:{id:'a',room_code:'a'}},error:null});
+  h.run("saveRoom({bill_id:'a',room_code:'a'}); isOnline=true");
+  const refresh=h.run('resyncRoom()');
+  await new Promise(resolve=>setImmediate(resolve));
+  h.run('roomChangeVersion++');
+  pending.resolve({data:{...snapshot,bill:{id:'a',room_code:'a'}},error:null});
+  await refresh;
+  assert.equal(calls,2);
+  assert.equal(h.run('resyncRequired'),false);
+});
+
+test('room edits are sent in order and a refresh waits for them', async () => {
+  const first=defer(), calls=[];
+  const h=harness({},(name,args)=>{ calls.push({name,args}); return name === 'update_settings' && calls.length === 1 ? first.promise : Promise.resolve(name === 'join_room' ? {data:{...snapshot,bill:{id:'a',room_code:'a'}},error:null} : {error:null}); });
+  h.run("saveRoom({bill_id:'a',room_code:'a'}); isOnline=true; syncSettings({rounding:true}); syncSettings({rounding:false})");
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1);
+  const refresh=h.run('resyncRoom()');
+  first.resolve({error:null});
+  await refresh;
+  assert.deepEqual(calls.map(c=>c.name),['update_settings','update_settings','join_room']);
+  assert.equal(calls[1].args.p_rounding,false);
+});
+
+test('storage errors do not report successful history or menu saves', () => {
+  const h=harness(); let warnings=0;
+  h.ctx.alert=()=>warnings++;
+  h.ctx.localStorage.setItem=()=>{throw new Error('quota');};
+  assert.equal(h.run('saveBillToHistory(computeBillBreakdown(),null)'),false);
+  assert.equal(warnings,1);
+  assert.throws(()=>h.run('persistMenu('+JSON.stringify(menu())+')'),/could not save|無法儲存/);
+});
+
+test('room actions remain bound to the tab when another tab changes storage', async () => {
+  const calls=[], h=harness({}, async (name, args) => { calls.push({name,args}); return {error:null}; });
+  h.run("isOnline=true; saveRoom({bill_id:'a',room_code:'a'})");
+  h.storage.set('kaiten_room_v1', JSON.stringify({bill_id:'b',room_code:'b'}));
+  await h.run('finishAndClose()');
+  assert.equal(calls[0].args.p_bill,'a');
+  h.run('clearRoom()');
+  assert.equal(JSON.parse(h.storage.get('kaiten_room_v1')).bill_id,'b');
+});
+
+test('a late diner response cannot alter an offline copy', async () => {
+  const pending=defer(), h=harness({},()=>pending.promise);
+  h.run("saveRoom({bill_id:'a'}); isOnline=true; setPeople(1); goOfflineFork()");
+  pending.resolve({data:'late',error:null});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(h.run('tally.people.length'),1);
+});
+
+test('reconnecting to a closed room handles closure', async () => {
+  const h=harness({},async()=>({data:null,error:null}));
+  h.run("saveRoom({bill_id:'a',room_code:'a'}); isOnline=true; handleBillClosed=()=>{isOnline=false}");
+  await h.run('resyncRoom()');
+  assert.equal(h.run('isOnline'),false);
+});
+
 test('dish summary combines all diners and includes custom dishes in menu order', () => {
   const h=harness();
   h.run(`currentLang='en'; settings.seasonal=[{id:'seas_uni',name:'Uni special',price:12,seasonal:true}];
